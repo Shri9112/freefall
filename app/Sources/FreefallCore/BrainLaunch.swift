@@ -51,6 +51,10 @@ public enum BrainLaunch {
                  defaultModel: "gemini-3.1-flash-lite", keyHint: "aistudio.google.com/apikey"),
         Provider(name: "DeepSeek", vendor: "deepseek", keyAccount: "DEEPSEEK_API_KEY",
                  defaultModel: "deepseek-flash", keyHint: "platform.deepseek.com/api_keys"),
+        Provider(name: "Grok", vendor: "xai", keyAccount: "XAI_API_KEY",
+                 defaultModel: "grok-4.7", keyHint: "console.x.ai"),
+        Provider(name: "Groq", vendor: "groq", keyAccount: "GROQ_API_KEY",
+                 defaultModel: "qwen/qwen3.8-27b", keyHint: "console.groq.com/keys"),
         Provider(name: "Local", vendor: "ollama", keyAccount: nil,
                  defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
@@ -65,7 +69,8 @@ public enum BrainLaunch {
     /// The accounts handed to the brain the app starts: the selected
     /// provider's key, the Live model's key, and the OpenAI key, which the
     /// brain uses for push-to-talk speech-to-text and the safety checker (it
-    /// falls back to an offline checker without one). Other saved keys stay
+    /// falls back to an offline checker without one). Local mode also supports
+    /// explicit Gemini and Grok workflow planning. Other saved keys stay
     /// in the Keychain.
     public static func brainKeyAccounts(provider name: String, liveProvider: String) -> [String] {
         let liveVendor = liveProvider.split(separator: ":").first.map { $0.lowercased() } ?? ""
@@ -73,7 +78,10 @@ public enum BrainLaunch {
                        "openai-realtime": "OPENAI_API_KEY", "realtime": "OPENAI_API_KEY",
                        "openai": "OPENAI_API_KEY"][liveVendor]
         var out: [String] = []
-        for a in [provider(named: name).keyAccount, liveKey, "OPENAI_API_KEY"].compactMap({ $0 }) where !out.contains(a) {
+        let plannerKeys = provider(named: name).vendor == "ollama" ? ["GEMINI_API_KEY", "XAI_API_KEY"] : []
+        let accounts = [provider(named: name).keyAccount, liveKey].compactMap { $0 } + plannerKeys + ["OPENAI_API_KEY"]
+        for a in accounts
+            where !out.contains(a) {
             out.append(a)
         }
         return out
@@ -435,6 +443,13 @@ public enum BrainLaunch {
             return Command(executable: bundled, arguments: bundledFlags + cli, bundled: true)
         }
         let nearRoot = rootNextTo(bundlePath: bundlePath)
+        // A source build launched in its own checkout should run that checkout.
+        // Installed bundles elsewhere still use the explicitly recorded brain.
+        let nearPython = nearRoot + "/.venv/bin/python"
+        if bundlePath == nearRoot + "/app/build/Freefall.app", exists(nearRoot + "/src/freefall/__init__.py"),
+           exists(nearRoot + "/pyproject.toml"), exists(nearPython) {
+            return Command(executable: nearPython, arguments: cli)
+        }
         let roots = [install?.root, nearRoot].compactMap { $0 }.filter { exists($0 + "/pyproject.toml") }
         let pythons = [install?.python] + roots.map { $0 + "/.venv/bin/python" }
         if let py = pythons.compactMap({ $0 }).first(where: exists) {

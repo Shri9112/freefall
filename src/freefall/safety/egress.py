@@ -88,6 +88,8 @@ def keep_local(cfg: Config) -> list[str]:
     named (config file, FREEFALL_* variable or flag, `cfg.named`) keeps
     what they named. Changes `cfg`; returns what it changed, in plain words.
     """
+    if split_spec(cfg.provider)[0] == "xai":
+        return keep_unnamed_local(cfg, "Grok is selected for desktop planning", "Settings > Voice")
     if not is_local("provider", cfg.provider, cfg):
         return []
     return keep_unnamed_local(

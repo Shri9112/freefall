@@ -20,7 +20,17 @@
   <img src="assets/freefall-hook-talk-small.gif" alt="Freefall in motion: you say what you want, and the Freefall companion flies to the right spot on screen and does it." width="420">
 </p>
 
-Freefall is a voice and screen agent for Mac, Windows and Linux (Windows and Linux in preview) that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
+Freefall is a voice and screen agent for Mac, Windows and Linux (Windows and Linux in preview) that works with any model: OpenAI, Anthropic, Google Gemini, Groq, xAI Grok, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
+
+## Enhancements in This Fork ([Shri9112/freefall](https://github.com/Shri9112/freefall))
+
+Built on top of [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) (MIT License), this fork adds:
+
+- **Dynamic Island & Persistent Menu-Bar Launcher:** Compact top-center command bar (`DynamicIslandView.swift`) with auto-dismiss status, error indicators, and `FreefallLauncher.app` so the menu-bar icon stays available even after quitting the main app.
+- **Multi-Provider & Keychain Hardening:** Added **Groq** (`GROQ_API_KEY`) and **xAI Grok** (`XAI_API_KEY`) support, onboarding registry parity, Keychain ACL trust + read caching (`KeychainWrite.swift`), and key-prefix mismatch protection.
+- **Jarvis-Style Voice & Fast Chat:** Instant zero-LLM replies for greetings, date/time, and task lead-ins (`chat.py`), multi-provider streaming sentence-chunked TTS, and unified `UserTurn` barge-in cancellation.
+- **Cross-Turn Context & Specialized Grounding:** Session-local `TurnState` (`turns.py`) retaining verified browser tabs and ranked search results, Drive-mode Accessibility (`#N`) element execution, automatic local `Deixis 0.8B` visual grounding (`point/deixis.py`), and idempotent `AXFullScreen` + Safari/YouTube media controls.
+- **Persistent FTS5 Memory & Deterministic Capabilities:** SQLite + FTS5 `MemoryStore` (`memory.py`) with iterative outcome scoring, typed file/PDF capabilities (`capabilities.py` — `download_pdf`, `move_verified_file`, `rename_directory`), natural-language workflow routing (`nl_router.py`), and app-scoped Apple macOS guidance (`mac_mastery.py`, `docs/MACOS_MASTERY.md`).
 
 ## Install
 

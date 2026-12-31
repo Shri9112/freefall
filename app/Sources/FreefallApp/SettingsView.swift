@@ -82,7 +82,7 @@ struct SettingsView: View {
                             .accessibilityLabel("Speed")
                         Text("Fast").font(T.caption).foregroundStyle(P.ink3)
                     }
-                    Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Fast checks for screen changes more often and sends smaller images. Choose the middle setting for finer text.").font(T.callout).foregroundStyle(P.ink2)
                 }
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
@@ -185,6 +185,10 @@ struct SettingsView: View {
                 }
             }
             ModelPicksNote(provider: state.provider, model: state.model)
+            if state.provider == "Grok" {
+                Text("Grok plans desktop tasks directly. xAI receives the task and the screen you share.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            }
             ChatGPTPlanRow(state: state)
         }
     }
@@ -206,6 +210,8 @@ struct SettingsView: View {
 
     @ViewState var keyDraft = KeychainDraft()
     @ViewState var keyAccount = "OPENAI_API_KEY"
+    @ViewState var grokKeyCheck = KeyCheckPhase.idle
+    @ViewState var keyMismatchError: String?
 
     var models: some View {
         Form {
@@ -216,25 +222,77 @@ struct SettingsView: View {
                 }
                 .onChange(of: keyAccount) { _, _ in
                     keyDraft = KeychainDraft()
+                    grokKeyCheck = .idle
+                    keyMismatchError = nil
                 }
                 if KeychainStore.has(account: keyAccount) && !keyDraft.replacing {
                     LabeledContent("Saved in Keychain") {
-                        Button("Replace") { keyDraft.beginReplacement() }
+                        HStack {
+                            if keyAccount == "XAI_API_KEY" {
+                                Button("Check Grok key") { checkGrokKey() }
+                                    .disabled(grokKeyCheck == .checking)
+                            }
+                            Button("Replace") {
+                                grokKeyCheck = .idle
+                                keyDraft.beginReplacement()
+                            }
+                        }
                     }
                 } else {
                     HStack {
                         SecureField("Paste the key", text: $keyDraft.value)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Paste") {
+                            if let clip = NSPasteboard.general.string(forType: .string) {
+                                keyDraft.value = clip.trimmingCharacters(in: .whitespacesAndNewlines)
+                            }
+                        }
                         Button("Save") {
+                            let trimmed = keyDraft.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if keyAccount == "XAI_API_KEY" && trimmed.hasPrefix("gsk_") {
+                                keyMismatchError = "That is a Groq key (gsk_...). Select GROQ_API_KEY for Groq, or paste an xAI key (xai-...) from console.x.ai."
+                                return
+                            }
+                            keyMismatchError = nil
+                            keyDraft.value = trimmed
                             if keyDraft.save(using: { KeychainStore.save($0, account: keyAccount) }) {
                                 state.keySaved(account: keyAccount)
                             }
                         }.disabled(!keyDraft.canSave)
                     }
                 }
+                if let keyMismatchError { Text(keyMismatchError).font(T.callout).foregroundStyle(P.hold) }
                 if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
-                Text("Keys stay in your login Keychain. Freefall hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
+                if keyAccount == "XAI_API_KEY", case let .done(verdict) = grokKeyCheck {
+                    let message = verdict == .valid ? "Grok accepted the saved key." : verdict.message
+                    Text(message).font(T.callout).foregroundStyle(verdict == .valid ? P.landed : P.hold)
+                }
+                Text("Freefall stores keys in your login Keychain. Its local brain uses the saved Gemini or Grok key for document planning. Saving a key or changing the model restarts that brain. An externally started brain uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+        }
+        .onAppear {
+            if let account = BrainLaunch.provider(named: state.provider).keyAccount {
+                keyAccount = account
+            }
+        }
+        .onChange(of: state.provider) { _, provider in
+            if let account = BrainLaunch.provider(named: provider).keyAccount {
+                keyAccount = account
+            }
+        }
+    }
+
+    private func checkGrokKey() {
+        guard let key = KeychainStore.read(account: "XAI_API_KEY") else {
+            grokKeyCheck = .done(.unreachable)
+            return
+        }
+        grokKeyCheck = .checking
+        Task { @MainActor in
+            let verdict = await KeyCheck.check(provider: "Grok", key: key, send: OnboardingView.send)
+            guard keyAccount == "XAI_API_KEY", grokKeyCheck == .checking else { return }
+            grokKeyCheck = .done(verdict)
         }
     }
 
@@ -487,11 +545,17 @@ struct SettingsView: View {
                     LabeledContent("Task") { Text(e.text).font(T.callout).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
                 }
             }
-            Button("Clear memory") {
-                state.clearMemory()
-                memoryContents = state.memory.load()
+            HStack {
+                Button("Clear memory") {
+                    state.clearMemory()
+                    memoryContents = state.memory.load()
+                }
+                .disabled(memoryContents.isEmpty)
+                Button("Clear history") {
+                    state.clearHistory()
+                }
+                .disabled(state.tasks.isEmpty)
             }
-            .disabled(memoryContents.isEmpty)
         }
         .onAppear { memoryContents = state.memory.load() }
     }

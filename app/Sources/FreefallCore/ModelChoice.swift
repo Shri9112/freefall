@@ -102,7 +102,7 @@ public enum ModelChoice {
     /// sent (AppState.connect waits for that consent).
     public static func firstWorking(keySaved: (String) -> Bool, chatgpt: ChatGPTPlan.SignIn,
                                     ollamaModels: [String], picks: ModelPicks = .shared) -> (provider: String, model: String) {
-        let keyed = keyedProviders
+        let keyed = keyedProviders.filter { $0.vendor != "xai" }
         let measured = picks.measuredSafeOrder(vendors: keyed.map(\.vendor))
         for vendor in measured {
             if let p = keyed.first(where: { $0.vendor == vendor }), let account = p.keyAccount, keySaved(account) {

@@ -15,6 +15,10 @@ public enum KeychainWrite {
 /// `FREEFALL_KEYCHAIN_SERVICE` points tests at a throwaway service.
 public enum KeychainStore {
     public static var service = ProcessInfo.processInfo.environment["FREEFALL_KEYCHAIN_SERVICE"] ?? "ai.freefall.app"
+    private static let lock = NSLock()
+    private static var cache: [String: String] = [:]
+
+    private static func cacheKey(_ account: String) -> String { "\(service)\0\(account)" }
 
     @discardableResult
     public static func save(_ value: String, account: String) -> Bool {
@@ -22,20 +26,37 @@ public enum KeychainStore {
                                     kSecAttrService as String: service, kSecAttrAccount as String: account]
         let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8),
                                          kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked]
-        return KeychainWrite.save(
+        let ok = KeychainWrite.save(
             update: { SecItemUpdate(query as CFDictionary, attributes as CFDictionary) },
             insert: { SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil) }
         )
+        if ok {
+            lock.lock()
+            cache[cacheKey(account)] = value
+            lock.unlock()
+        }
+        return ok
     }
 
     /// Only for handing the key to the brain process the app starts; never shown in the UI.
     public static func read(account: String) -> String? {
+        let k = cacheKey(account)
+        lock.lock()
+        if let cached = cache[k] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: account, kSecReturnData as String: true,
                                 kSecMatchLimit as String: kSecMatchLimitOne]
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
+              let s = String(data: d, encoding: .utf8) else { return nil }
+        lock.lock()
+        cache[k] = s
+        lock.unlock()
+        return s
     }
 
     public static func has(account: String) -> Bool {
@@ -46,6 +67,9 @@ public enum KeychainStore {
 
     @discardableResult
     public static func delete(account: String) -> Bool {
+        lock.lock()
+        cache.removeValue(forKey: cacheKey(account))
+        lock.unlock()
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: account]
         return SecItemDelete(q as CFDictionary) == errSecSuccess
