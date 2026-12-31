@@ -31,9 +31,10 @@ class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1"):
+    def __init__(self, model="gpt-6-luna", *, api_key=None, base_url="https://api.openai.com/v1", vendor="openai"):
         self.model = model
-        self.name = f"openai:{model}"
+        self.name = f"{vendor}:{model}"
+        self.vendor = vendor
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
 
@@ -48,10 +49,14 @@ class OpenAIResponses:
         }
         if tools:
             body["tools"] = [{"type": "function", **asdict(t)} for t in tools]
-        key = self.api_key or os.environ.get("OPENAI_API_KEY")
+        key_name = "XAI_API_KEY" if self.vendor == "xai" else "OPENAI_API_KEY"
+        company = "Grok" if self.vendor == "xai" else "OpenAI"
+        if self.vendor == "xai":
+            body["reasoning"] = {"effort": "low"}
+        key = self.api_key or os.environ.get(key_name)
         if not key:
-            raise ProviderError("no OpenAI API key (set OPENAI_API_KEY)")
-        async with httpx.AsyncClient(timeout=60) as client:
+            raise ProviderError(f"no {company} API key (set {key_name})")
+        async with httpx.AsyncClient(timeout=60, trust_env=self.vendor != "xai") as client:
             async with client.stream(
                 "POST",
                 f"{self.base_url}/responses",
@@ -98,7 +103,7 @@ class OpenAIResponses:
                         "response.incomplete",
                         "response.refusal.done",
                     ):
-                        raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))
+                        raise ProviderError(f"{company} Responses: {kind}" + _event_reason(event))
                 if not saw_event:
                     kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
                     raise ProviderError(f"{host} sent no stream events (reply type {kind})")

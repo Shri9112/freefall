@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import AsyncIterator, Sequence
 
 from ..redact import redact_provider_text
-from ._http import sse_json
+from ._http import client, sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 
@@ -18,6 +19,8 @@ def default_thinking(model: str) -> dict | None:
     reject `minimal` and support `low` as their lowest level. Gemini 2/3 Pro
     models keep defaults.
     """
+    if "gemma" in model.lower():
+        return None
     m = re.search(r"gemini-(\d+)(?:\.(\d+))?", model)
     major = int(m.group(1)) if m else 2
     minor = int(m.group(2)) if m and m.group(2) is not None else 0
@@ -53,7 +56,14 @@ def output_budget(max_tokens: int, thinking: dict | None) -> int:
     return max(max_tokens, min(max_tokens + THINKING_HEADROOM, MAX_OUTPUT_CAP))
 
 
-def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: int, thinking: dict | None) -> dict:
+def build_payload(
+    messages: list[Message],
+    images: Sequence[Frame],
+    max_tokens: int,
+    thinking: dict | None,
+    *,
+    allow_system_instruction: bool = True,
+) -> dict:
     system = "\n\n".join(m.content for m in messages if m.role == "system")
     contents: list[dict] = []
     for m in messages:
@@ -61,6 +71,11 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
             continue
         role = "model" if m.role == "assistant" else "user"
         contents.append({"role": role, "parts": [{"text": m.content}]})
+    if system and not allow_system_instruction:
+        if contents and contents[0]["role"] == "user":
+            contents[0]["parts"] = [{"text": system + "\n\n"}] + contents[0]["parts"]
+        else:
+            contents.insert(0, {"role": "user", "parts": [{"text": system}]})
     if images:
         if not contents or contents[-1]["role"] != "user":
             contents.append({"role": "user", "parts": []})
@@ -70,7 +85,7 @@ def build_payload(messages: list[Message], images: Sequence[Frame], max_tokens: 
     if thinking:
         gen["thinkingConfig"] = dict(thinking)
     payload: dict = {"contents": contents, "generationConfig": gen}
-    if system:
+    if system and allow_system_instruction:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
     return payload
 
@@ -100,6 +115,13 @@ class GeminiProvider:
         self.thinking = default_thinking(self.model) if thinking == "auto" else thinking
         self.timing = StreamTiming()
 
+    async def warm(self) -> None:
+        if self._key:
+            # HEAD carries no API key, prompt or frame. Even an HTTP 4xx can
+            # leave a reusable TLS connection in the generation request's pool.
+            async with asyncio.timeout(1.5):
+                await client(self.base_url).head(self.base_url, follow_redirects=False)
+
     async def stream(
         self,
         messages: list[Message],
@@ -113,7 +135,13 @@ class GeminiProvider:
         url = f"{self.base_url}/models/{self.model}:streamGenerateContent?alt=sse"
         headers = {"x-goog-api-key": self._key, "content-type": "application/json"}
         self.timing = StreamTiming()
-        payload = build_payload(messages, images, max_tokens, self.thinking)
+        payload = build_payload(
+            messages,
+            images,
+            max_tokens,
+            self.thinking,
+            allow_system_instruction="gemma" not in self.model.lower(),
+        )
         retried = False
         while True:
             yielded = False

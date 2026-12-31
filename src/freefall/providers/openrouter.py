@@ -27,7 +27,10 @@ MANDATORY_REASONING = {"effort": "low", "exclude": True}
 def reasoning_mandatory(exc: ProviderError) -> bool:
     """OpenRouter refused `reasoning: {enabled: false}` for this model."""
     text = str(exc)
-    return text.startswith("HTTP 400 from ") and "reasoning is mandatory" in text.lower()
+    if not text.startswith("HTTP 400 from "):
+        return False
+    lower = text.lower()
+    return "reasoning is mandatory" in lower or "reasoning" in lower and "cannot be disabled" in lower
 
 
 class OpenRouterProvider(OpenAICompatibleProvider):

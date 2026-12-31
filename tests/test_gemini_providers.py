@@ -908,3 +908,22 @@ def test_live_setup_timeout_closes_socket_and_raises_provider_error():
         assert session._ws is None
 
     asyncio.run(_run())
+
+
+def test_connection_warmup_sends_only_one_anonymous_head(monkeypatch):
+    from freefall.providers import gemini
+
+    requests = []
+
+    async def trial():
+        def respond(request):
+            requests.append(request)
+            return httpx.Response(302, headers={"Location": "https://other.invalid/"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            monkeypatch.setattr(gemini, "client", lambda _: client)
+            await gemini.GeminiProvider("test", "local-test-key", "https://example.invalid/v1").warm()
+
+    asyncio.run(trial())
+    assert [(r.method, str(r.url), r.content) for r in requests] == [("HEAD", "https://example.invalid/v1", b"")]
+    assert "x-goog-api-key" not in requests[0].headers and "authorization" not in requests[0].headers

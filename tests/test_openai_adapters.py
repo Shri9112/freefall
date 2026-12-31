@@ -11,6 +11,7 @@ from freefall.decide.nemotron import NemotronDecider
 from freefall.decide.openai_decisions import OpenAIDecisions
 from freefall.decide.structured import StructuredDecider
 from freefall.providers.base import Frame, Message, ProviderError, ToolSpec
+from freefall.providers import get_provider
 from freefall.providers.openai_realtime import OpenAIRealtime
 from freefall.providers.openai_responses import OpenAIResponses
 
@@ -253,6 +254,37 @@ class AdapterTests(IsolatedAsyncioTestCase):
             stream = OpenAIResponses().stream([Message("user", "Hello")])
             with self.assertRaisesRegex(ProviderError, "OPENAI_API_KEY"):
                 await anext(stream)
+            client.assert_not_called()
+
+    async def test_grok_desktop_stream_uses_xai_key_and_screen(self):
+        def handle(request):
+            self.assertEqual(str(request.url), "https://api.x.ai/v1/responses")
+            self.assertEqual(request.headers["authorization"], "Bearer grok-test-fixture")
+            body = json.loads(request.content)
+            self.assertFalse(body["store"])
+            self.assertEqual(body["reasoning"], {"effort": "low"})
+            self.assertEqual(body["input"][-1]["content"][-1]["type"], "input_image")
+            events = [
+                {"type": "response.output_text.delta", "delta": 'say "Ready"'},
+                {"type": "response.completed", "response": {"usage": {}}},
+            ]
+            return httpx.Response(200, text="".join(f"data: {json.dumps(event)}\n\n" for event in events))
+
+        with patch.dict("os.environ", {"XAI_API_KEY": "grok-test-fixture", "OPENAI_API_KEY": "other-key"}):
+            planner = get_provider("xai:grok-4.7")
+            with mock_http(handle):
+                self.assertEqual(
+                    [part async for part in planner.stream([Message("user", "Read the window")], images=[FRAME])],
+                    ['say "Ready"'],
+                )
+
+    async def test_grok_does_not_use_the_openai_key(self):
+        with (
+            patch.dict("os.environ", {"OPENAI_API_KEY": "other-key"}, clear=True),
+            patch("httpx.AsyncClient") as client,
+        ):
+            with self.assertRaisesRegex(ProviderError, "XAI_API_KEY"):
+                await anext(get_provider("xai:grok-4.7").stream([Message("user", "Hello")]))
             client.assert_not_called()
 
     async def test_responses_http_error_matches_provider_contract(self):

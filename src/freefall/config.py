@@ -22,6 +22,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+DEFAULT_DAILY_GEMINI_MODEL = "gemini-3.5-flash-lite"
+GROK_BASE_URL = "https://api.x.ai/v1"
+DEFAULT_GROK_MODEL = "grok-4.7"
+
 # vendor -> env var names tried in order
 DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "openai": ["OPENAI_API_KEY"],
@@ -29,6 +33,9 @@ DEFAULT_KEY_ENVS: dict[str, list[str]] = {
     "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     "openrouter": ["OPENROUTER_API_KEY"],
     "deepseek": ["DEEPSEEK_API_KEY"],
+    "groq": ["GROQ_API_KEY"],
+    "xai": ["XAI_API_KEY"],
+    "nvidia": ["NVIDIA_API_KEY"],
     "vercel": ["AI_GATEWAY_API_KEY"],
     "openai-compatible": ["OPENAI_COMPATIBLE_API_KEY"],
     # Optional Bearer key for authenticated Ollama-compatible gateways (stock
@@ -49,6 +56,9 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "openrouter": "https://openrouter.ai/api/v1",
     "deepseek": "https://api.deepseek.com",
+    "groq": "https://api.groq.com/openai/v1",
+    "xai": GROK_BASE_URL,
+    "nvidia": "https://integrate.api.nvidia.com/v1",
     "vercel": "https://ai-gateway.vercel.sh/v1",
     "ollama": "http://localhost:11434/v1",
     "lmstudio": "http://localhost:1234/v1",
@@ -82,6 +92,8 @@ CONFIG_PATHS = [
 # variables still apply.
 CWD_CONFIG_UNTRUSTED = frozenset(
     {
+        "gemini_connection_warmup",
+        "daily_gemini_model",
         "base_urls",
         "keys",
         "key_envs",
@@ -193,6 +205,8 @@ class Config:
     max_edge: int = 1280
     fps: float = 4.0
     jpeg_quality: int = 70
+    daily_gemini_model: str = DEFAULT_DAILY_GEMINI_MODEL  # only for explicit Gemini daily workflows
+    gemini_connection_warmup: bool = True  # connection-only HEAD at session start
     change_threshold: float = 1.5  # mean abs diff (0..255) on a small gray thumbnail
     heartbeat_s: float = 2.0  # keep a frame at least this often even if unchanged
     ring_size: int = 8
